@@ -17,6 +17,15 @@ What changed in each release of `assetcat`, newest first. Versions are on
   search, the viewer) and pick a color to see images as silhouettes in that color, the way a
   game tints white icons. The setting is remembered in the browser.
 
+### Changed
+
+- `assetcat classify` now does both AI passes in one go: image vectors (search by meaning, more
+  like this, subjects), then pack tags, and updates the index once. Neither depends on the other,
+  so the order never matters. A pass that isn't set up (no tag model, the model server not
+  running, the `ai` extra not installed) is skipped with the reason; it's an error only when
+  nothing could run. `--kind tags` or `--kind embed` runs one, as before; `--model` now needs one
+  of them, since the two use different models.
+
 ### Fixed
 
 - After an upgrade the browse UI could pair the new `app.js` with an old, cached `style.css`
@@ -27,9 +36,10 @@ What changed in each release of `assetcat`, newest first. Versions are on
 
 - Run `assetcat index` once: it re-reads every SVG (about 15 s for 12,000 on an M4 Pro) and
   redraws the contact sheets of packs that have them.
-- Run `assetcat classify --kind embed` to add vectors for the SVGs. For packs that are mostly
-  SVG, `assetcat classify --pack <pack> --redo` gives better tags now that the model sees the
-  images.
+- Run `assetcat classify` to add vectors for the SVGs (plain `classify` now also runs the
+  image vectors when the `ai` extra is installed; use `--kind tags` for tags only). For packs that
+  are mostly SVG, `assetcat classify --kind tags --pack <pack> --redo` gives better tags now that
+  the model sees the images.
 
 ## 1.0.2 (2026-11-12)
 

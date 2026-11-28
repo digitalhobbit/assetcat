@@ -33,7 +33,7 @@ assetcat search --similar <library path of an image>              # images that 
 assetcat search barrel --media model [--animated] [--rigged]      # 3D models (glTF clips, skeletons)
 ```
 
-**By meaning.** If the library has image vectors (`assetcat classify --kind embed` was run),
+**By meaning.** If the library has image vectors (`assetcat classify` made them),
 `--meaning` finds images by what they show, whatever their names, and `--similar` finds images
 that look like one you found. Results come ranked by `score`; they always return something, so
 look at the scores (a big drop means the rest are weak) and at the images. Combine with filters

@@ -192,8 +192,13 @@ It talks to any OpenAI-compatible server. The simplest is [LM Studio](https://lm
 ```sh
 assetcat config ai_model google/gemma-4-26b-a4b-qat   # once per machine
 assetcat classify --sample 10                          # print tags for 10 random packs
-assetcat classify                                      # tag every pack; stop and resume anytime
+assetcat classify                                      # everything new; stop and resume anytime
 ```
+
+`assetcat classify` does both AI passes: the image vectors for [search by
+meaning](#search-by-meaning) and the pack tags. Neither needs the other, and each only does what's
+new. A pass that isn't set up on this machine (no tag model, the LM Studio server not running, or
+no `ai` extra) is skipped with the reason. `--kind tags` or `--kind embed` runs just one.
 
 | Model | Download | Notes |
 |---|---|---|
@@ -215,8 +220,8 @@ the next `classify` redoes them.
 
 ## Search by meaning
 
-`assetcat classify --kind embed` runs an image-text model (Google's SigLIP 2) over every image
-and stores one vector per image in the profile. Then you can search by description, in the
+`assetcat classify` (or `classify --kind embed`, for just this part) runs an image-text model
+(Google's SigLIP 2) over every image and stores one vector per image in the profile. Then you can search by description, in the
 browse UI (switch the asset search from *words* to *meaning*) or from the command line, and find
 images that look like a given one:
 
@@ -290,7 +295,7 @@ assetcat search --packs WORDS...
 assetcat show PACK | LIBRARY-PATH [--docs]
 assetcat sheet PACK [FOLDER] [--limit N]
 assetcat pull TARGET... --to DIR [--manifest FILE] [--require-ai no] [--flatten] [--dry-run]
-assetcat classify [--kind tags|embed] [--sample N] [--pack P]... [--section S] [--group G]
+assetcat classify [--kind all|embed|tags] [--sample N] [--pack P]... [--section S] [--group G]
                   [--model M] [--url U] [--redo]
 assetcat config [KEY [VALUE] | KEY --unset]
 assetcat doctor

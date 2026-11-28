@@ -98,16 +98,16 @@ def test_classify_overrides_and_reindex(env, con, vlm, capsys, monkeypatch):
     try:
         # no model configured: a clear message, nothing written
         with pytest.raises(SystemExit) as e:
-            main(["classify", "--url", vlm])
+            main(["classify", "--kind", "tags", "--url", vlm])
         assert "no model set" in str(e.value) and "fake/vlm" in str(e.value)
 
         # a sample saves nothing
-        main(["classify", "--url", vlm, "--model", "fake/vlm", "--sample", "2"])
+        main(["classify", "--kind", "tags", "--url", vlm, "--model", "fake/vlm", "--sample", "2"])
         assert "2/2" in capsys.readouterr().out and not ai_dir.exists()
 
         main(["config", "ai_url", vlm])
         main(["config", "ai_model", "fake/vlm"])
-        main(["classify", "--no-index"])
+        main(["classify", "--kind", "tags", "--no-index"])
         out = capsys.readouterr().out
         shards = list(ai_dir.glob("fake_vlm/pack-tags-*.jsonl"))
         assert len(shards) == 1 and "Forest Tileset: kind:tileset style:pixel-art perspective:top-down genre:fantasy" in out
@@ -121,7 +121,7 @@ def test_classify_overrides_and_reindex(env, con, vlm, capsys, monkeypatch):
 
         # everything is up to date: a second run does nothing
         n = len(FakeVLM.calls)
-        main(["classify", "--no-index"])
+        main(["classify", "--kind", "tags", "--no-index"])
         assert len(FakeVLM.calls) == n and "Nothing to tag" in capsys.readouterr().out
 
         # one-click edits: remove an AI tag, add one of yours, then undo both: byte-identical file
@@ -136,7 +136,7 @@ def test_classify_overrides_and_reindex(env, con, vlm, capsys, monkeypatch):
         # a server without JSON schema or reasoning_effort support: the prompt alone, JSON found in the reply
         FakeVLM.schema_ok = FakeVLM.effort_ok = False
         n = len(FakeVLM.calls)
-        main(["classify", "--pack", FOREST, "--redo", "--no-index"])
+        main(["classify", "--kind", "tags", "--pack", FOREST, "--redo", "--no-index"])
         assert "genre:fantasy" in capsys.readouterr().out
         assert "reasoning_effort" not in FakeVLM.calls[n]
 
@@ -157,4 +157,57 @@ def test_classify_overrides_and_reindex(env, con, vlm, capsys, monkeypatch):
         if ai_dir.exists():
             shutil.rmtree(ai_dir)
         gfile.write_bytes(before_curation)
+        run_index(cfg, workers=1)
+
+
+def test_classify_runs_both_and_skips_what_isnt_set_up(env, vlm, capsys, monkeypatch):
+    """Plain `classify` makes image vectors and pack tags, in one go; a part that isn't set up is
+    skipped with its reason, and only when nothing could run is it an error."""
+    from assetcat import embed as M
+    from test_embed import FakeEncoder
+
+    cfg = env["cfg"]
+    ai_dir = cfg.profile / "ai"
+    test_config = env["base"] / "config" / "ai-all.toml"
+    shutil.copy(env["base"] / "config" / "config.toml", test_config)
+    monkeypatch.setenv("ASSETCAT_CONFIG", str(test_config))
+    monkeypatch.setattr(M, "Encoder", FakeEncoder)
+    try:
+        # no tag model yet: vectors are made, tags are skipped with the reason
+        main(["classify", "--no-index"])
+        out, err = capsys.readouterr()
+        assert "embedded" in out and "skipped: no model set" in err
+        assert M.shards(cfg, M.DEFAULT_MODEL) and not list(ai_dir.glob("fake_vlm/*"))
+
+        # both set up: the vectors are already there, the tags are made, the index updated once
+        main(["config", "ai_url", vlm])
+        main(["config", "ai_model", "fake/vlm"])
+        capsys.readouterr()
+        main(["classify", "--json"])
+        out, err = capsys.readouterr()
+        r = json.loads(out)
+        assert r["embed"]["embedded"] == 0 and r["tags"]["results"] and "skipped" not in err
+        assert err.count("updating the index") == 1
+
+        # --model is ambiguous without --kind
+        with pytest.raises(SystemExit) as e:
+            main(["classify", "--model", "x"])
+        assert "--kind" in str(e.value)
+
+        # nothing can run: an error naming both reasons
+        main(["config", "ai_model", "--unset"])
+
+        class NoTorch(FakeEncoder):
+            def __init__(self, name):
+                raise M.EmbedError("image vectors need the ai extra")
+
+        monkeypatch.setattr(M, "Encoder", NoTorch)
+        monkeypatch.setattr(M, "subject_texts_current", lambda *a: False)  # so the encoder is needed
+        with pytest.raises(SystemExit) as e:
+            main(["classify", "--no-index"])
+        assert "nothing ran" in str(e.value) and "embed: image vectors need" in str(e.value) and "tags: no model set" in str(e.value)
+        assert snapshot(env["library"]) == env["before"]
+    finally:
+        if ai_dir.exists():
+            shutil.rmtree(ai_dir)
         run_index(cfg, workers=1)

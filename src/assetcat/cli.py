@@ -151,18 +151,20 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true", help="show what would be copied, write nothing")
     p.add_argument("--json", action="store_true")
 
-    p = sub.add_parser("classify", help="tag packs with a vision-language model (LM Studio, Ollama or another OpenAI-compatible server)")
-    p.add_argument("--kind", dest="ai_kind", choices=["tags", "embed"], default="tags",
-                   help="tags: pack tags from a vision-language model (default); embed: image vectors for search by meaning")
+    p = sub.add_parser("classify", help="AI over the library: image vectors for search by meaning, and pack tags from a "
+                                        "vision-language model (LM Studio, Ollama or another OpenAI-compatible server)")
+    p.add_argument("--kind", dest="ai_kind", choices=["all", "embed", "tags"], default="all",
+                   help="all (default): both, skipping one that isn't set up; embed: only image vectors; tags: only pack tags")
     p.add_argument("--pack", action="append", help="only this pack and its sub-packs (id, key or name; repeat for several)")
     p.add_argument("--section", help="only packs in this section")
     p.add_argument("--group", help="only packs in this group (id or part of its name)")
-    p.add_argument("--model", help="tags: model id on the server (default: ai_model); embed: Hugging Face model (default: embed_model)")
+    p.add_argument("--model", help="with --kind tags: model id on the server (default: ai_model); "
+                                   "with --kind embed: Hugging Face model (default: embed_model)")
     p.add_argument("--url", help=f"server's OpenAI-compatible base URL (default: ai_url, or {A.DEFAULT_URL})")
-    p.add_argument("--sample", type=int, metavar="N", help="tag N random packs and print the tags, saving nothing: try a model first")
-    p.add_argument("--redo", action="store_true", help="also packs whose tags are up to date (for this model)")
-    p.add_argument("--limit", type=int, help="stop after N packs")
-    p.add_argument("--no-index", action="store_true", help="don't run `assetcat index` at the end (search picks up new tags then)")
+    p.add_argument("--sample", type=int, metavar="N", help="tag N random packs and print the tags, saving nothing: try a model first (tags only)")
+    p.add_argument("--redo", action="store_true", help="tag again packs whose tags are up to date (for this model)")
+    p.add_argument("--limit", type=int, help="stop after N packs (tags) or N images (embed)")
+    p.add_argument("--no-index", action="store_true", help="don't run `assetcat index` at the end (search picks up the results then)")
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("config", help="show or change this machine's settings (the user config file)")
@@ -858,17 +860,54 @@ def cmd_doctor(ctx: Ctx):
     ctx.out(out, text)
 
 
+class _Skip(Exception):
+    """A classify part that can't run here (not set up, server down); the message says why."""
+
+
 def cmd_classify(ctx: Ctx):
-    """Tag packs with a vision-language model; results go to the profile's ai/ folder."""
+    """The AI passes over the library, results in the profile's ai/ folder: image vectors (a model
+    run in-process, the ai extra) and pack tags (a vision-language model on a server). Neither
+    needs the other, so plain `classify` runs both, skipping one that isn't set up."""
+    a, cfg = ctx.args, ctx.cfg
+    uc = read_user_config()
+    kind = "tags" if a.sample else a.ai_kind
+    if kind == "all" and a.model:
+        sys.exit("assetcat: --model names either a tags model or an embed model: add --kind tags or --kind embed")
+    parts = [k for k in ("embed", "tags") if kind in ("all", k)]
+    out, skipped, changed = {}, [], False
+    for part in parts:
+        if len(parts) > 1 and not a.json:
+            print({"embed": "== image vectors (search by meaning, more like this)", "tags": "== pack tags"}[part], file=sys.stderr)
+        try:
+            st = _classify_embed(ctx, uc) if part == "embed" else _classify_tags(ctx, uc)
+        except _Skip as e:
+            if len(parts) == 1:
+                sys.exit(f"assetcat: {e}")
+            skipped.append((part, str(e)))
+            print(f"skipped: {e}", file=sys.stderr)
+            continue
+        out[part] = st
+        changed |= bool(st.get("embedded") or st.get("subjects_updated") or (st.get("saved") and st.get("results")))
+    if a.json:
+        ctx.out(out if len(parts) > 1 else out[parts[0]], lambda _: None)
+    if skipped and len(skipped) == len(parts):
+        sys.exit("assetcat: nothing ran; " + "; ".join(f"{p}: {m.splitlines()[0]}" for p, m in skipped))
+    if changed and not a.no_index:
+        from .indexer import run_index
+
+        print("updating the index so search and the browse UI see the results...", file=sys.stderr)
+        ctx.con.close()
+        run_index(cfg)
+
+
+def _classify_tags(ctx: Ctx, uc: dict) -> dict:
+    """Pack tags from a vision-language model; only packs without up-to-date tags (or --redo)."""
     import random
     import time
 
     from .edit import refresh
 
     a, con, cfg = ctx.args, ctx.con, ctx.cfg
-    uc = read_user_config()
-    if a.ai_kind == "embed":
-        return _classify_embed(ctx, uc)
     url = a.url or uc.get("ai_url") or A.DEFAULT_URL
     model = a.model or uc.get("ai_model")
     client = A.Client(url, model or "")
@@ -878,12 +917,12 @@ def cmd_classify(ctx: Ctx):
                 have = "\n  models on the server: " + ", ".join(client.models())
             except A.AIError:
                 have = ""
-            sys.exit(f"assetcat: no model set. Pass --model, or set one for this machine:\n"
-                     f"  assetcat config ai_model {A.RECOMMENDED_MODEL}\n"
-                     f"  (the recommended model; see the README for smaller ones){have}")
+            raise _Skip(f"no model set. Pass --model, or set one for this machine:\n"
+                        f"  assetcat config ai_model {A.RECOMMENDED_MODEL}\n"
+                        f"  (the recommended model; see the README for smaller ones){have}")
         client.check()
     except A.AIError as e:
-        sys.exit(f"assetcat: {e}")
+        raise _Skip(str(e)) from e
 
     vocab = A.load_vocab(cfg)
     prompt, schema, version = A.build_prompt(vocab)
@@ -905,7 +944,7 @@ def cmd_classify(ctx: Ctx):
         packs = packs[: a.limit]
     if not packs:
         print("Nothing to tag: every pack has up-to-date tags from this model (--redo to tag them again).")
-        return
+        return {"model": model, "saved": save, "results": [], "failed": []}
     machine = A.machine_name(uc)
     con.execute("PRAGMA busy_timeout=10000")
     print(f"{plural(len(packs), 'pack')} with {model} at {url}" + ("" if save else " (sample: nothing is saved)"), file=sys.stderr)
@@ -921,7 +960,7 @@ def cmd_classify(ctx: Ctx):
                 failed.append({"pack": p["id"], "error": str(e)})
                 print(f"[{n}/{len(packs)}] {p['id']}: FAILED {e}", file=sys.stderr)
                 if n == len(failed) >= 3:
-                    sys.exit("assetcat: the first 3 packs failed; stopping")
+                    raise _Skip("the first 3 packs failed; stopping")
                 continue
             got = A.parse_answer(answer, vocab)
             rec = {"pack": p["id"], "model": model, "at": A.now(), "prompt": version, "files": p["file_count"],
@@ -940,20 +979,14 @@ def cmd_classify(ctx: Ctx):
                     print(f"           {rec['description']}")
     except KeyboardInterrupt:
         print("\nstopped; what's done is saved, and the next run continues from there" if save else "\nstopped", file=sys.stderr)
-    if a.json:
-        ctx.out({"model": model, "saved": save, "results": results, "failed": failed}, lambda _: None)
     if save and results:
         print(f"tagged {plural(len(results), 'pack')}" + (f", {len(failed)} failed" if failed else "")
               + f"; results in {A.shard_path(cfg, model, machine).relative_to(cfg.profile).as_posix()} (profile)", file=sys.stderr)
-        if not a.no_index:
-            from .indexer import run_index
-
-            print("updating the index so search finds the new tags...", file=sys.stderr)
-            con.close()
-            run_index(cfg)
+    return {"model": model, "saved": save, "results": results, "failed": failed}
 
 
-def _classify_embed(ctx: Ctx, uc: dict):
+def _classify_embed(ctx: Ctx, uc: dict) -> dict:
+    """Image vectors for search by meaning, more like this and subjects; only images without one."""
     from . import embed as M
 
     a, con, cfg = ctx.args, ctx.con, ctx.cfg
@@ -978,18 +1011,11 @@ def _classify_embed(ctx: Ctx, uc: dict):
             say("encoding the subject vocabulary (tags.toml)...")
             st["subjects_updated"] = M.update_subject_texts(cfg, model, vocab, M.Encoder(model))
     except M.EmbedError as e:
-        sys.exit(f"assetcat: {e}")
-    if a.json:
-        ctx.out(st, lambda _: None)
-    else:
+        raise _Skip(str(e)) from e
+    if not a.json:
         print(f"embedded {st['embedded']:,} images" + (f" ({st['unreadable']} unreadable)" if st["unreadable"] else "")
               + f"; {st['already']:,} already had vectors (or are duplicates)")
-    if (st["embedded"] or st["subjects_updated"]) and not a.no_index:
-        from .indexer import run_index
-
-        say("updating the index (subjects, search)...")
-        con.close()
-        run_index(cfg)
+    return st
 
 
 def _semantic(ctx: Ctx, where: list, args: list) -> list[tuple[int, float]]:
