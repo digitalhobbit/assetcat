@@ -8,6 +8,7 @@ const libUrl = (p) => '/lib/' + p.split('/').map(enc).join('/');
 const THUMBS = [96, 128, 192, 256, 384, 512];
 const thumbSize = (px) => THUMBS.find((s) => s >= px * (window.devicePixelRatio || 1)) || 512;
 const thumbUrl = (p, px) => `/thumb?path=${enc(p)}&s=${thumbSize(px)}`;
+const isSvg = (p) => /\.svg$/i.test(p || '');
 const coverUrl = (id, px) => `/cover?pack=${enc(id)}&s=${thumbSize(px)}`;
 const qs = (o) => {
   const u = new URLSearchParams();
@@ -229,9 +230,13 @@ function licBadge(key) {
   return html`<span class="badge ${cls}" title=${lic?.summary || ''}>${key === 'unknown' ? 'license ?' : key}</span>`;
 }
 
-function PxImg({ src, w, h, boxW, boxH, onError, cls = '', palette }) {
+function PxImg({ src, w, h, boxW, boxH, onError, cls = '', palette, vector = false }) {
   // Images smaller than the box are scaled up by whole numbers: nearest-neighbor for pixel art
-  // (few colors), at most 2x and smooth for anti-aliased art.
+  // (few colors), at most 2x and smooth for anti-aliased art. Vectors fill the box at any size.
+  if (vector && w && h) {
+    const k = Math.min(boxW / w, boxH / h);
+    return html`<img class=${cls} src=${src} width=${Math.round(w * k)} height=${Math.round(h * k)} loading="lazy" onError=${onError} />`;
+  }
   if (w && h && w <= boxW && h <= boxH) {
     const px = palette == null || palette <= 64;
     const k = Math.max(1, Math.min(px ? 99 : 2, Math.floor(Math.min(boxW / w, boxH / h))));
@@ -492,7 +497,7 @@ function Row({ item, style, bg, showPack, playing, onOpen, onPlay }) {
   let lead;
   if (item.media === 'audio') lead = html`<button class="ghost rowplay" onClick=${(e) => { e.stopPropagation(); onPlay(); }}>${playing ? '❚❚' : '▶'}</button>`;
   else if (item.media === 'model') lead = html`<div class="rowthumb bg-${bg}"><${ModelThumb} item=${item} px=${32} /></div>`;
-  else if (item.media === 'visual' && !bad) lead = html`<div class="rowthumb bg-${bg}"><${PxImg} src=${thumbUrl(item.path, 32)} w=${item.width} h=${item.height} palette=${item.palette} boxW=${32} boxH=${32} onError=${() => setBad(true)} /></div>`;
+  else if (item.media === 'visual' && !bad) lead = html`<div class="rowthumb bg-${bg}"><${PxImg} src=${thumbUrl(item.path, 32)} w=${item.width} h=${item.height} palette=${item.palette} vector=${isSvg(item.path)} boxW=${32} boxH=${32} onError=${() => setBad(true)} /></div>`;
   else lead = html`<div class="rowthumb"><span class="faint mono" style="font-size:10px">${item.ext}</span></div>`;
   const meta = [item.type, item.duration ? secs(item.duration) : '', item.width ? `${item.width}×${item.height}` : '',
     ...(item.media === 'model' ? modelBits(item) : []), item.variants > 1 ? item.formats : ''].filter(Boolean);
@@ -599,7 +604,7 @@ function Tile({ item, style, w, h, bg, showPack, playing, onOpen, onPlay }) {
   if (item.media === 'visual') {
     body = bad || NO_THUMB.has(item.ext)
       ? html`<span class="fmt">${item.ext}</span>`
-      : html`<${PxImg} src=${thumbUrl(item.path, Math.max(w, h))} w=${item.width} h=${item.height} palette=${item.palette} boxW=${w - 8} boxH=${h - 8} onError=${() => setBad(true)} />`;
+      : html`<${PxImg} src=${thumbUrl(item.path, Math.max(w, h))} w=${item.width} h=${item.height} palette=${item.palette} vector=${isSvg(item.path)} boxW=${w - 8} boxH=${h - 8} onError=${() => setBad(true)} />`;
     if (item.width) meta.push(`${item.width}×${item.height}`);
     if (item.grid_w) meta.push(`grid ${item.grid_w}×${item.grid_h}`);
     else if (item.frames) meta.push(`${item.frames} fr`);
@@ -824,12 +829,13 @@ function Viewer() {
   if (!a) return html`<div class="modal" onClick=${close}><div class="empty">Loading…</div></div>`;
   const W = a.width, H = a.height;
   const src = a.displayable ? libUrl(a.path) : thumbUrl(a.path, 512);
-  let k = 1, smooth = false;
+  const vector = isSvg(a.path);
+  let k = 1, smooth = vector;
   if (W && H) {
     if (zoom === 'fit') {
       const f = Math.min(stage.w / W, stage.h / H);
-      k = f >= 1 ? Math.floor(f) : f;
-      smooth = f < 1;
+      k = f >= 1 && !vector ? Math.floor(f) : f;  // vectors fit exactly
+      smooth = smooth || f < 1;
     } else k = zoom;
   }
   const gEdit = g || { w: '', h: '', spacing: 0, margin: 0 };
@@ -1227,7 +1233,7 @@ function ShortlistsPage({ name }) {
             ${x.pack ? html`<a class="grow" href=${`#/pack/${x.pack.id}?folder=${enc(x.pack.folder)}`}>${x.pack.name} / ${x.pack.folder}</a>` : html`<span class="grow err">Missing: ${x.ref}</span>`}
             <${Star} kind="folder" refv=${x.ref} /></div>`)}</div>` : null}
         ${assets.length ? html`<h2>Assets</h2><div class="list-items">${assets.map((x, i) => html`<div class="li">
-            ${x.asset ? html`<div class="thumb64 bg-checker">${x.asset.media === 'visual' ? html`<${PxImg} src=${thumbUrl(x.asset.path, 64)} w=${x.asset.width} h=${x.asset.height} palette=${x.asset.palette} boxW=${64} boxH=${64} />` : html`<span class="dim">${x.asset.media === 'audio' ? '♪' : x.asset.ext}</span>`}</div>
+            ${x.asset ? html`<div class="thumb64 bg-checker">${x.asset.media === 'visual' ? html`<${PxImg} src=${thumbUrl(x.asset.path, 64)} w=${x.asset.width} h=${x.asset.height} palette=${x.asset.palette} vector=${isSvg(x.asset.path)} boxW=${64} boxH=${64} />` : html`<span class="dim">${x.asset.media === 'audio' ? '♪' : x.asset.ext}</span>`}</div>
               <div class="grow"><a href="javascript:void 0" onClick=${() => (x.asset.media === 'audio' ? playAt(get, items.filter((y) => y.asset).indexOf(x), assets.length) : setState({ viewer: { get, i: items.filter((y) => y.asset).indexOf(x), total: items.filter((y) => y.asset).length } }))}>${x.asset.name}</a>
                 <div class="faint mono" style="font-size:11px">${x.asset.pack_name} / ${x.asset.inner}</div></div>`
               : html`<span class="grow err">Missing: ${x.ref}</span>`}

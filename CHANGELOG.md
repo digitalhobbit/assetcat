@@ -3,6 +3,25 @@
 What changed in each release of `assetcat`, newest first. Versions are on
 [PyPI](https://pypi.org/project/assetcat/); pin one with `uvx assetcat@X.Y.Z`.
 
+## Unreleased
+
+### Added
+
+- SVGs are rendered (with resvg, a new dependency with wheels for every platform), so vector
+  packs work like the rest: SVGs get their size, show up in contact sheets, get image vectors
+  for search by meaning and "more like this", and the AI pack tags see them. Sizes in mm, in or pt
+  and SVGs without a size (sized by their content) are handled.
+- The browse UI scales SVGs to fill their tile and fit the viewer, without pixel-art scaling.
+  SVG-heavy packs are never taken for pixel art.
+
+### Check after upgrading
+
+- Run `assetcat index` once: it re-reads every SVG (about 15 s for 12,000 on an M4 Pro) and
+  redraws the contact sheets of packs that have them.
+- Run `assetcat classify --kind embed` to add vectors for the SVGs. For packs that are mostly
+  SVG, `assetcat classify --pack <pack> --redo` gives better tags now that the model sees the
+  images.
+
 ## 1.0.2 (2026-11-12)
 
 ### Fixed

@@ -12,15 +12,16 @@ import xml.etree.ElementTree as ET
 
 # Stamped on every file read. Bumping it alone re-reads nothing: also raise META_MIN to re-read every
 # file, or set the category in META_MIN_BY_CATEGORY to re-read only those (2: alpha kind, 3: 3D models,
-# 4: docs that aren't UTF-8).
-META_VERSION = 4
+# 4: docs that aren't UTF-8, 5: SVG sizes and colors).
+META_VERSION = 5
 META_MIN = 2
-META_MIN_BY_CATEGORY = {"model": 3, "doc": 4}
+META_MIN_BY_CATEGORY = {"model": 3, "doc": 4, "vector": 5}
 
 MAX_DECODE_PIXELS = 4_000_000  # palette counting only below this
 MAX_TEXT = 60_000
 MAX_DATA_BYTES = 4_000_000
 PALETTE_CAP = 256
+SVG_STAT_SIDE = 1024
 
 
 def extract(job: tuple[str, str, str, str]) -> tuple[str, dict]:
@@ -32,6 +33,8 @@ def extract(job: tuple[str, str, str, str]) -> tuple[str, dict]:
             out.update(_psd(path))
         elif cat == "image":
             out.update(_image(path, True))
+        elif cat == "vector" and ext == "svg":
+            out.update(_svg(path))
         elif cat == "audio":
             out.update(_audio(path))
         elif cat == "font":
@@ -70,17 +73,27 @@ def _image(path: str, full: bool) -> dict:
                 out["frames"] = frames
             if full and w * h <= MAX_DECODE_PIXELS:
                 im.seek(0)
-                rgba = im.convert("RGBA")
-                colors = rgba.getcolors(PALETTE_CAP)
-                # opaque colors only; fully transparent pixels don't count
-                if colors is None:
-                    out["palette"] = PALETTE_CAP + 1
-                else:
-                    out["palette"] = len({c for n, c in colors if c[3] > 0})
-                # 0 opaque, 1 hard edges only (alpha 0 or 255: typical of pixel art), 2 semi-transparent pixels
-                hist = rgba.getchannel("A").histogram()
-                out["alpha"] = 2 if sum(hist[1:255]) else (1 if hist[0] else 0)
+                out.update(_colors(im.convert("RGBA")))
             return out
+
+
+def _svg(path: str) -> dict:
+    """Size as the SVG declares it (else as resvg sizes its content); colors and alpha kind from a
+    render no larger than SVG_STAT_SIDE, so anti-aliased edges keep it from counting as pixel art."""
+    from . import raster
+
+    im, (w, h) = raster.render_svg_sized(path, SVG_STAT_SIDE)
+    return {"width": max(1, round(w)), "height": max(1, round(h)), **_colors(im)}
+
+
+def _colors(rgba) -> dict:
+    colors = rgba.getcolors(PALETTE_CAP)
+    # opaque colors only; fully transparent pixels don't count
+    out = {"palette": PALETTE_CAP + 1 if colors is None else len({c for n, c in colors if c[3] > 0})}
+    # 0 opaque, 1 hard edges only (alpha 0 or 255: typical of pixel art), 2 semi-transparent pixels
+    hist = rgba.getchannel("A").histogram()
+    out["alpha"] = 2 if sum(hist[1:255]) else (1 if hist[0] else 0)
+    return out
 
 
 def _psd(path: str) -> dict:

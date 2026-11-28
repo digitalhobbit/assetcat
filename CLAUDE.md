@@ -9,10 +9,11 @@ requests aren't accepted for now (feature requests come in as issues).
 - `src/assetcat/`: the package. `config` (user config, library/profile/cache lookup, the write
   guard), `init` (layout detection, starter profile), `scan` (walk, groups, pack tree),
   `classify` (file categories, asset types, variant keys; pure functions), `extract` (per-file
-  metadata, runs in worker processes), `grids`, `sheets` (contact sheets), `curation` (reads the
-  profile), `edit` (curation writes with tomlkit, shortlists), `indexer` (the pipeline), `db`
-  (schema), `cli`, `server` (FastAPI: JSON API, file and thumbnail serving), `pull` (copy
-  assets into a project with licenses and a manifest), `ai` (pack tags from a vision model over an
+  metadata, runs in worker processes), `raster` (images as Pillow RGBA, SVGs rendered with
+  resvg), `grids`, `sheets` (contact sheets), `curation` (reads the profile), `edit` (curation
+  writes with tomlkit, shortlists), `indexer` (the pipeline), `db` (schema), `cli`, `server`
+  (FastAPI: JSON API, file and thumbnail serving), `pull` (copy assets into a project with
+  licenses and a manifest), `ai` (pack tags from a vision model over an
   OpenAI-compatible API, result shards in the profile's `ai/`, tag vocabulary and override layers).
   `embed` (image vectors from a SigLIP 2 model in-process, the optional `ai` extra; shards in
   `ai/<model>/`, search by meaning and "more like this" in NumPy).

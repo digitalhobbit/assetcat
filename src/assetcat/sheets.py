@@ -47,6 +47,8 @@ def render(job: tuple[str, str, list[tuple[str, str]], int, int]) -> tuple[str, 
     try:
         from PIL import Image, ImageDraw, ImageFont
 
+        from .raster import open_rgba
+
         Image.MAX_IMAGE_PIXELS = None
         cols = max(1, min(cols, len(items)))
         rows = (len(items) + cols - 1) // cols
@@ -68,11 +70,8 @@ def render(job: tuple[str, str, list[tuple[str, str]], int, int]) -> tuple[str, 
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    with Image.open(path) as im:
-                        im.seek(0)
-                        im = im.convert("RGBA")
-                        im = _fit(im)
-                        sheet.paste(im, (x + (CELL - im.width) // 2, y + (CELL - im.height) // 2), im)
+                    im = _fit(open_rgba(path, CELL, upscale=True))
+                    sheet.paste(im, (x + (CELL - im.width) // 2, y + (CELL - im.height) // 2), im)
             except Exception:  # noqa: BLE001
                 d.text((x + 4, y + CELL // 2 - 6), "unreadable", fill=DIM, font=font)
             cap = caption

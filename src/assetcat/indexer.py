@@ -20,7 +20,7 @@ from .curation import Curation, ensure_stub, load_curation
 from .extract import META_MIN, META_MIN_BY_CATEGORY, META_VERSION, MODEL_EXTS, extract
 from .scan import Layout, Pack, build_layout
 
-EXTRACT_CATS = {"image", "audio", "font", "doc", "data", "model"}
+EXTRACT_CATS = {"image", "vector", "audio", "font", "doc", "data", "model"}
 DATA_EXTS = {"tsx", "tmx", "xml", "json"}
 HASH_CATS = ("image", "vector", "source", "audio", "model", "font")
 META_COLS = ("width", "height", "frames", "palette", "alpha", "duration", "channels", "sample_rate", "font_family", "text", "info", "error")
@@ -556,8 +556,7 @@ def sheet_items(con, cfg: Config, pack_ids: list[str], folder_prefix: str | None
     q = ",".join("?" * len(pack_ids))
     sql = f"""SELECT a.*, p.path AS pack_path FROM assets a JOIN packs p ON p.id = a.pack_id
               WHERE a.pack_id IN ({q}) AND a.media='visual' AND a.available=1 AND a.displayable=1
-              AND (a.type != 'preview' OR (p.kind = '3d' AND a.folder LIKE '%review%'))
-              AND a.path NOT LIKE '%.svg'"""
+              AND (a.type != 'preview' OR (p.kind = '3d' AND a.folder LIKE '%review%'))"""
     args = list(pack_ids)
     if folder_prefix:
         sql += " AND a.path LIKE ? ESCAPE '\\'"

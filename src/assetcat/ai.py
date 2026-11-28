@@ -183,10 +183,10 @@ def pack_input(con, cfg: Config, p: dict) -> tuple[str, list[str]]:
 def _image_b64(path: str) -> str | None:
     from PIL import Image
 
+    from .raster import open_rgba
+
     try:
-        with Image.open(path) as im:
-            im.load()
-            im = im.convert("RGBA")
+        im = open_rgba(path, IMAGE_SIDE)
     except Exception:
         return None  # a placeholder that isn't synced yet, or not an image
     bg = Image.new("RGBA", im.size, (128, 128, 128, 255))

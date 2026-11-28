@@ -156,7 +156,8 @@ def create_app(cfg: Config) -> FastAPI:
             for r in con.execute("""SELECT a.pack_id, COUNT(*) n,
                                       SUM(f.palette <= 64 AND (f.alpha = 1 OR (f.alpha = 0 AND f.palette <= 32))) px
                                     FROM assets a JOIN files f ON f.path = a.path
-                                    WHERE a.media='visual' AND a.type != 'preview' AND f.palette IS NOT NULL GROUP BY a.pack_id"""):
+                                    WHERE a.media='visual' AND a.type != 'preview' AND f.palette IS NOT NULL AND f.ext != 'svg'
+                                    GROUP BY a.pack_id"""):
                 pid = r["pack_id"]
                 while pid:
                     t = px.setdefault(pid, [0, 0])
@@ -816,19 +817,24 @@ def make_thumb(src_fs: str, s: int, trim: bool = False) -> bytes:
     Image.MAX_IMAGE_PIXELS = None
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with Image.open(src_fs) as im:
-            im.seek(0)
-            im.draft("RGBA", (s, s))
-            im = im.convert("RGBA")
-            box = im.getchannel("A").getbbox() if trim else None
-            if box:
-                pad = max(box[2] - box[0], box[3] - box[1]) // 16
-                im = im.crop((max(0, box[0] - pad), max(0, box[1] - pad), min(im.width, box[2] + pad), min(im.height, box[3] + pad)))
-            if max(im.size) > s:
-                im.thumbnail((s, s), Image.BOX)
-            buf = io.BytesIO()
-            im.save(buf, "WEBP", quality=88, method=4)
-            return buf.getvalue()
+        if src_fs.lower().endswith(".svg"):  # an SVG cover; asset thumbnails of SVGs go to the browser as is
+            from .raster import render_svg
+
+            im = render_svg(src_fs, s)
+        else:
+            with Image.open(src_fs) as src:
+                src.seek(0)
+                src.draft("RGBA", (s, s))
+                im = src.convert("RGBA")
+        box = im.getchannel("A").getbbox() if trim else None
+        if box:
+            pad = max(box[2] - box[0], box[3] - box[1]) // 16
+            im = im.crop((max(0, box[0] - pad), max(0, box[1] - pad), min(im.width, box[2] + pad), min(im.height, box[3] + pad)))
+        if max(im.size) > s:
+            im.thumbnail((s, s), Image.BOX)
+        buf = io.BytesIO()
+        im.save(buf, "WEBP", quality=88, method=4)
+        return buf.getvalue()
 
 
 def audio_peaks(path: str, n: int) -> list[float] | None:

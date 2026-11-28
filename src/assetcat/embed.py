@@ -35,7 +35,7 @@ from .config import Config
 
 DEFAULT_MODEL = "google/siglip2-base-patch16-256"
 CHUNK = 10_000
-LOADABLE = {"png", "gif", "jpg", "jpeg", "webp", "bmp"}
+LOADABLE = {"png", "gif", "jpg", "jpeg", "webp", "bmp", "svg"}
 INSTALL_HINT = ("needs the AI extra (PyTorch and transformers): "
                 "uv tool install --force 'assetcat[ai] @ git+https://github.com/digitalhobbit/assetcat'")
 
@@ -158,10 +158,11 @@ def prepare(path: str, side: int, cell: tuple | None = None):
     its pixels stay sharp."""
     from PIL import Image
 
+    from .raster import open_rgba
+
     try:
-        with Image.open(path) as im:
-            im.seek(0)
-            im = im.convert("RGBA")
+        # an SVG renders at the model's size, unless it's a sheet: cells are in its own pixels
+        im = open_rgba(path, None if cell else side, upscale=True)
     except Exception:
         return None
     if cell:

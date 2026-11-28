@@ -33,6 +33,7 @@ dependencies = [
     "numpy>=1.26",
     "soundfile>=0.14.0",
     "charset-normalizer>=3.4",
+    "resvg-py>=0.5",
 ]
 
 [project.optional-dependencies]

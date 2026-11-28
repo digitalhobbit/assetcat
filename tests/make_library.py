@@ -47,6 +47,11 @@ def png(w: int, h: int, seed: int, colors: int = 6) -> bytes:
     return buf.getvalue()
 
 
+def svg(attrs: str) -> str:
+    """A white circle on transparent in a 512-unit viewBox."""
+    return f'<svg xmlns="http://www.w3.org/2000/svg" {attrs}><circle cx="256" cy="128" r="100" fill="#fff"/></svg>'
+
+
 def psd(w: int, h: int) -> bytes:
     """Just a PSD header (all the indexer reads) plus padding."""
     return b"8BPS" + struct.pack(">H6xHIIHH", 1, 4, h, w, 8, 3) + b"\0" * 64
@@ -262,6 +267,13 @@ def build(root: Path) -> Path:
     add(f"{j}/readme.txt", SJIS_README.encode("shift_jis"))
     add(f"{j}/キャラ/勇者.png", png(32, 32, 90))
     add(f"{j}/キャラ/スライム.png", png(32, 32, 91))
+    # vector icons, white on transparent, sized every way an SVG can be
+    v = "Packs/Icon Store/Vector Icons"
+    add(f"{v}/license.txt", "CC BY 3.0. Icons made by Someone.\n")
+    add(f"{v}/icons/axe.svg", svg('viewBox="0 0 512 512"'))  # size from the viewBox only
+    add(f"{v}/icons/shield.svg", svg('width="64" height="32" viewBox="0 0 512 256"'))
+    add(f"{v}/icons/flask.svg", svg('width="10mm" height="10mm" viewBox="0 0 512 512"'))  # absolute units
+    add(f"{v}/icons/gem.svg", '<svg xmlns="http://www.w3.org/2000/svg"><rect x="10" y="20" width="40" height="30" fill="#fff"/></svg>')  # no size: its content's
 
     # junk the scanner must skip
     add(f"{b}/.DS_Store", b"\0" * 32)
