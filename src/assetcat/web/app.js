@@ -47,7 +47,7 @@ function savePref(k, v) {
 
 // --- tiny global store ------------------------------------------------------------------------
 
-const state = { meta: null, marks: {}, starMenu: null, toast: null, viewer: null, player: null };
+const state = { meta: null, marks: {}, starMenu: null, toast: null, viewer: null, player: null, tint: prefs.tint || '' };
 const subs = new Set();
 function setState(patch) { Object.assign(state, patch); subs.forEach((f) => f()); }
 function useStore() {
@@ -230,19 +230,48 @@ function licBadge(key) {
   return html`<span class="badge ${cls}" title=${lic?.summary || ''}>${key === 'unknown' ? 'license ?' : key}</span>`;
 }
 
-function PxImg({ src, w, h, boxW, boxH, onError, cls = '', palette, vector = false }) {
+function PxImg({ src, w, h, boxW, boxH, onError, cls = '', palette, vector = false, tint = '' }) {
   // Images smaller than the box are scaled up by whole numbers: nearest-neighbor for pixel art
   // (few colors), at most 2x and smooth for anti-aliased art. Vectors fill the box at any size.
+  const img = (c, iw, ih) => (tint
+    ? html`<${Tinted} src=${src} w=${iw ?? (w && h ? Math.min(w, boxW) : boxW)} h=${ih ?? (w && h ? Math.min(h, boxH) : boxH)} color=${tint} cls=${c} />`
+    : html`<img class=${c} src=${src} width=${iw} height=${ih} loading="lazy" onError=${onError} />`);
   if (vector && w && h) {
     const k = Math.min(boxW / w, boxH / h);
-    return html`<img class=${cls} src=${src} width=${Math.round(w * k)} height=${Math.round(h * k)} loading="lazy" onError=${onError} />`;
+    return img(cls, Math.round(w * k), Math.round(h * k));
   }
   if (w && h && w <= boxW && h <= boxH) {
     const px = palette == null || palette <= 64;
     const k = Math.max(1, Math.min(px ? 99 : 2, Math.floor(Math.min(boxW / w, boxH / h))));
-    return html`<img class="${px ? 'px' : ''} ${cls}" src=${src} width=${w * k} height=${h * k} loading="lazy" onError=${onError} />`;
+    return img(`${px ? 'px' : ''} ${cls}`, w * k, h * k);
   }
-  return html`<img class=${cls} src=${src} loading="lazy" onError=${onError} />`;
+  return img(cls);
+}
+
+// Tint: an image's shape (its alpha) filled with one color, as a CSS mask. For icons and other
+// one-color art, to preview them in the color a game would give them.
+function Tinted({ src, w, h, color, cls = '' }) {
+  const u = `url("${src}")`;
+  // the essentials inline, so a cached older style.css can't collapse it
+  const m = { Image: u, Size: 'contain', Repeat: 'no-repeat', Position: 'center' };
+  const style = { display: 'block', flex: 'none', width: `${w}px`, height: `${h}px`, backgroundColor: color };
+  for (const [k, v] of Object.entries(m)) { style[`mask${k}`] = v; style[`WebkitMask${k}`] = v; }
+  return html`<span class="tinted ${cls}" style=${style}></span>`;
+}
+
+function setTint(t) {
+  setState({ tint: t });
+  savePref('tint', t);
+  if (t) savePref('tintColor', t);
+}
+
+function TintPicker() {
+  const s = useStore();
+  const color = s.tint || prefs.tintColor || '#f2c14e';
+  return html`<span class="row tintpick" title="Show images as silhouettes in one color, the way a game would tint white icons">
+    <label class="row dim"><input type="checkbox" checked=${!!s.tint} onChange=${(e) => setTint(e.target.checked ? color : '')} /> tint</label>
+    ${s.tint ? html`<input type="color" value=${color} onInput=${(e) => setTint(e.target.value)} />` : null}
+  </span>`;
 }
 
 function Cover({ id, kind, has }) {
@@ -479,7 +508,7 @@ function AssetGrid({ params, size = 128, bg = 'checker', showPack = false, onTot
     const item = Array.isArray(pg) ? pg[i % PAGE] : null;
     const style = `left:${(i % cols) * (tw + GAP)}px;top:${Math.floor(i / cols) * rowH}px;width:${tw}px;height:${th}px`;
     tiles.push(item
-      ? html`<${list ? Row : Tile} key=${item.id} item=${item} style=${style} w=${tw} h=${size} bg=${bg} showPack=${showPack}
+      ? html`<${list ? Row : Tile} key=${item.id} item=${item} style=${style} w=${tw} h=${size} bg=${bg} tint=${s.tint} showPack=${showPack}
           playing=${s.player?.item?.id === item.id && !s.player.paused}
           onOpen=${() => setState({ viewer: { get, i, total: n } })}
           onPlay=${() => playAt(get, i, n)} />`
@@ -491,13 +520,13 @@ function AssetGrid({ params, size = 128, bg = 'checker', showPack = false, onTot
   </div>`;
 }
 
-function Row({ item, style, bg, showPack, playing, onOpen, onPlay }) {
+function Row({ item, style, bg, tint, showPack, playing, onOpen, onPlay }) {
   const [bad, setBad] = useState(false);
   const fam = useFont(item.path, item.media === 'font');
   let lead;
   if (item.media === 'audio') lead = html`<button class="ghost rowplay" onClick=${(e) => { e.stopPropagation(); onPlay(); }}>${playing ? '❚❚' : '▶'}</button>`;
   else if (item.media === 'model') lead = html`<div class="rowthumb bg-${bg}"><${ModelThumb} item=${item} px=${32} /></div>`;
-  else if (item.media === 'visual' && !bad) lead = html`<div class="rowthumb bg-${bg}"><${PxImg} src=${thumbUrl(item.path, 32)} w=${item.width} h=${item.height} palette=${item.palette} vector=${isSvg(item.path)} boxW=${32} boxH=${32} onError=${() => setBad(true)} /></div>`;
+  else if (item.media === 'visual' && !bad) lead = html`<div class="rowthumb bg-${bg}"><${PxImg} src=${thumbUrl(item.path, 32)} w=${item.width} h=${item.height} palette=${item.palette} vector=${isSvg(item.path)} tint=${tint} boxW=${32} boxH=${32} onError=${() => setBad(true)} /></div>`;
   else lead = html`<div class="rowthumb"><span class="faint mono" style="font-size:10px">${item.ext}</span></div>`;
   const meta = [item.type, item.duration ? secs(item.duration) : '', item.width ? `${item.width}×${item.height}` : '',
     ...(item.media === 'model' ? modelBits(item) : []), item.variants > 1 ? item.formats : ''].filter(Boolean);
@@ -596,7 +625,7 @@ function Wave({ path, w, h, playing }) {
     <path d=${d} stroke-width=${Math.max(1, bw * 0.7).toFixed(1)} /></svg>`;
 }
 
-function Tile({ item, style, w, h, bg, showPack, playing, onOpen, onPlay }) {
+function Tile({ item, style, w, h, bg, tint, showPack, playing, onOpen, onPlay }) {
   const [bad, setBad] = useState(false);
   const fam = useFont(item.path, item.media === 'font');
   let body;
@@ -604,7 +633,7 @@ function Tile({ item, style, w, h, bg, showPack, playing, onOpen, onPlay }) {
   if (item.media === 'visual') {
     body = bad || NO_THUMB.has(item.ext)
       ? html`<span class="fmt">${item.ext}</span>`
-      : html`<${PxImg} src=${thumbUrl(item.path, Math.max(w, h))} w=${item.width} h=${item.height} palette=${item.palette} vector=${isSvg(item.path)} boxW=${w - 8} boxH=${h - 8} onError=${() => setBad(true)} />`;
+      : html`<${PxImg} src=${thumbUrl(item.path, Math.max(w, h))} w=${item.width} h=${item.height} palette=${item.palette} vector=${isSvg(item.path)} tint=${tint} boxW=${w - 8} boxH=${h - 8} onError=${() => setBad(true)} />`;
     if (item.width) meta.push(`${item.width}×${item.height}`);
     if (item.grid_w) meta.push(`grid ${item.grid_w}×${item.grid_h}`);
     else if (item.frames) meta.push(`${item.frames} fr`);
@@ -851,7 +880,9 @@ function Viewer() {
   let stageBody;
   if (a.media === 'visual') {
     stageBody = html`<div class="canvas bg-${bg}">
-      <img src=${src} class=${smooth ? 'smooth' : ''} width=${W ? W * k : undefined} height=${H ? H * k : undefined} />
+      ${s.tint && W && H
+        ? html`<${Tinted} src=${src} w=${W * k} h=${H * k} color=${s.tint} cls=${smooth ? 'smooth' : ''} />`
+        : html`<img src=${src} class=${smooth ? 'smooth' : ''} width=${W ? W * k : undefined} height=${H ? H * k : undefined} />`}
       ${showGrid && g ? html`<${GridOverlay} W=${W} H=${H} g=${g} k=${k} />` : null}
     </div>`;
   } else if (a.media === 'audio') {
@@ -876,6 +907,7 @@ function Viewer() {
           <select value=${bg} onChange=${(e) => { setBg(e.target.value); savePref('viewerBg', e.target.value); }}>
             <option value="checker">Checker</option><option value="dark">Dark</option><option value="light">Light</option><option value="magenta">Magenta</option>
           </select>
+          <${TintPicker} />
           ${g ? html`<button onClick=${() => setShowGrid(!showGrid)}>${showGrid ? 'Hide grid' : 'Show grid'}</button>` : null}
         </div>` : null}
         ${stageBody}
@@ -1129,6 +1161,7 @@ function PackPage({ id, params }) {
           <select value=${bg} onChange=${(e) => { setBg(e.target.value); savePref('bg', e.target.value); }}>
             <option value="checker">Checker</option><option value="dark">Dark</option><option value="light">Light</option>
           </select>
+          <${TintPicker} />
           ${folder ? html`<${Star} kind="folder" refv=${pk.path + '/' + folder} />` : null}
           <span class="dim">${count != null ? plural(count, 'asset') : ''}</span>
         </div>
@@ -1177,6 +1210,7 @@ function AssetsPage({ params }) {
       <select value=${size} onChange=${(e) => { setSize(+e.target.value); savePref('tile', +e.target.value); }}>
         <option value="96">Small</option><option value="128">Medium</option><option value="192">Large</option>
       </select>
+      <${TintPicker} />
       <span class="dim">${searching && count != null ? plural(count, 'asset') : ''}</span>
     </div>
     ${searching

@@ -13,6 +13,15 @@ What changed in each release of `assetcat`, newest first. Versions are on
   and SVGs without a size (sized by their content) are handled.
 - The browse UI scales SVGs to fill their tile and fit the viewer, without pixel-art scaling.
   SVG-heavy packs are never taken for pixel art.
+- Tint preview in the browse UI: tick "tint" next to the background choice (pack pages, asset
+  search, the viewer) and pick a color to see images as silhouettes in that color, the way a
+  game tints white icons. The setting is remembered in the browser.
+
+### Fixed
+
+- After an upgrade the browse UI could pair the new `app.js` with an old, cached `style.css`
+  (the UI's files had no cache header, so browsers guessed). They're now checked against the
+  server on every load.
 
 ### Check after upgrading
 

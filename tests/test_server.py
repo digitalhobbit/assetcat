@@ -25,7 +25,9 @@ def test_frontend(client):
     r = client.get("/web/app.js")
     assert r.status_code == 200 and "assetcat serve" in r.text
     assert client.get("/web/vendor/preact-htm.js").status_code == 200
-    assert client.get("/web/logo.svg").headers["content-type"].startswith("image/svg")
+    r = client.get("/web/logo.svg")
+    assert r.headers["content-type"].startswith("image/svg")
+    assert r.headers["cache-control"] == "no-cache"  # revalidated, so an upgrade never mixes old and new files
 
 
 def test_meta(client):

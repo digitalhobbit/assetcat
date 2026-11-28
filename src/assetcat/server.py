@@ -91,6 +91,17 @@ class RolesReq(BaseModel):
     roles: dict[str, str | None] = {}
 
 
+class RevalidatedFiles(StaticFiles):
+    """The UI's files, checked against their ETag on every load. Without a Cache-Control header a
+    browser guesses how long to keep them, so after an upgrade it can pair a new app.js with an
+    old style.css."""
+
+    def file_response(self, *args, **kwargs):
+        r = super().file_response(*args, **kwargs)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
 def create_app(cfg: Config) -> FastAPI:
     app = FastAPI(title="assetcat", docs_url=None, redoc_url=None, lifespan=_lifespan)
     thumbs_dir = cfg.cache / "thumbs"
@@ -777,7 +788,7 @@ def create_app(cfg: Config) -> FastAPI:
     def index_html():
         return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
-    app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")
+    app.mount("/web", RevalidatedFiles(directory=WEB_DIR), name="web")
     return app
 
 

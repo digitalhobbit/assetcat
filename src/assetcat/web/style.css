@@ -322,3 +322,11 @@ body.has-player main { padding-bottom: 70px; }
 .lnode.role-content .nm { color: var(--faint); }
 a.btnlink { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; color: var(--text); }
 a.btnlink:hover { border-color: var(--faint); text-decoration: none; }
+
+/* tint: an image's shape filled with one color (see Tinted in app.js) */
+.tinted { display: block; flex: none; max-width: 100%; max-height: 100%;
+  mask-size: contain; mask-repeat: no-repeat; mask-position: center;
+  -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; }
+.tile .img .tinted.px, .rowthumb .tinted.px, .stage .canvas .tinted { max-width: none; max-height: none; }
+.tintpick { gap: 6px; }
+.tintpick input[type=color] { width: 28px; height: 24px; padding: 0 2px; border-radius: 6px; cursor: pointer; }
