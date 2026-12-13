@@ -5,6 +5,7 @@
 
 Uses the installed Google Chrome (`channel="chrome"`), so no Playwright browser download is
 needed. Read-only: it opens the curation editor but never saves, and never stars anything.
+Against `assetcat serve --read-only` it checks the edit controls are gone instead.
 Exits 1 if a check fails or the page logs a JavaScript error.
 """
 
@@ -52,6 +53,7 @@ def main():
         shots.mkdir(parents=True, exist_ok=True)
 
     meta = api(base, "/api/meta")
+    ro = meta.get("read_only", False)
     graphics = api(base, "/api/packs", kind="graphics", sort="assets")["items"]
     # a big graphics pack whose first screen is mostly images the browser can show
     for c in graphics[:40]:
@@ -138,12 +140,22 @@ def main():
             check(page.locator("h1", has_text=p["name"]).count() == 1, f"pack page: {p['id']}")
             page.wait_for_function("() => [...document.querySelectorAll('.tile img')].some(i => i.complete && i.naturalWidth > 0)", timeout=20000)
             check(loaded_images(".tile img") > 0, "asset thumbnails load")
-            check(page.locator(".tags .tag.add").count() == 1, f"tag row with '+ tag' ({page.locator('.tags .tag.ai').count()} AI tags)")
+            if ro:
+                check(page.locator(".tags .tag.add, .tags button.x").count() == 0, "read-only: tags can't be added or removed")
+                for name in ("Edit curation", "Change pack tree", "Reveal in"):
+                    check(page.locator(f"text={name}").count() == 0, f"read-only: no '{name}'")
+                check(page.locator(".nav a", has_text="Layout").count() == 0, "read-only: no Layout page in the menu")
+                check(page.locator("button.starbtn").count() == 0, "read-only: no star buttons")
+            else:
+                check(page.locator(".tags .tag.add").count() == 1, f"tag row with '+ tag' ({page.locator('.tags .tag.ai').count()} AI tags)")
             shot("pack")
             page.locator(".tile", has=page.locator("img[src*='.png'], img[src*='.gif'], img[src*='.jpg']")).first.click()
             page.wait_for_selector(".viewer", timeout=10000)
             page.wait_for_function("() => [...document.querySelectorAll('.viewer img')].some(i => i.complete && i.naturalWidth > 0)", timeout=20000)
             check(True, "viewer opens and shows the image")
+            if ro:
+                check(page.locator(".viewer button", has_text=re.compile("Use as cover|Reveal|Save grid")).count() == 0,
+                      "read-only: viewer has no cover, reveal or grid saving")
             page.keyboard.press("2")
             page.keyboard.press("ArrowRight")
             page.wait_for_timeout(300)
@@ -159,6 +171,7 @@ def main():
             tint.uncheck()
             page.wait_for_selector(".tile .img img", timeout=5000)
             check(page.locator(".tinted").count() == 0, "tint off shows the images again")
+        if graphics and not ro:
             page.get_by_role("button", name="Edit curation").click()
             page.wait_for_selector("text=Save pack", timeout=5000)
             check(page.locator("text=Save pack").count() > 0, "curation editor opens (not saved)")
@@ -200,9 +213,10 @@ def main():
             page.wait_for_selector(f"h1:has-text({json.dumps(uni['name'], ensure_ascii=False)})", timeout=20000)
             page.wait_for_function("() => [...document.querySelectorAll('.tile img')].some(i => i.complete && i.naturalWidth > 0)", timeout=20000)
             check(True, f"pack page with a non-ASCII id: {uni['id']}")
-            page.locator("text=Change pack tree").click()
-            page.wait_for_selector(".lnode.focus", timeout=30000)
-            check(page.locator(".lnode.focus").count() == 1, "its layout page opens with the pack highlighted")
+            if not ro:
+                page.locator("text=Change pack tree").click()
+                page.wait_for_selector(".lnode.focus", timeout=30000)
+                check(page.locator(".lnode.focus").count() == 1, "its layout page opens with the pack highlighted")
             shot("unicode")
 
         if fonts:
@@ -262,7 +276,11 @@ def main():
             shot("similar")
         page.goto(base + "#/shortlists/")
         page.wait_for_timeout(800)
-        check(page.locator("text=shortlists/").count() > 0, f"shortlists page loads ({len(meta['shortlists'])} lists)")
+        if ro:
+            check(page.locator("text=Shortlists").count() > 0 and page.locator("aside input").count() == 0,
+                  f"read-only: shortlists page loads without the new-list field ({len(meta['shortlists'])} lists)")
+        else:
+            check(page.locator("text=shortlists/").count() > 0, f"shortlists page loads ({len(meta['shortlists'])} lists)")
         for sl in meta["shortlists"][:3]:
             page.goto(base + "#/shortlists/" + sl["name"])
             page.wait_for_selector("h1", timeout=10000)

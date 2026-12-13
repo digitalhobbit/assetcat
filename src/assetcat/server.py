@@ -102,8 +102,21 @@ class RevalidatedFiles(StaticFiles):
         return r
 
 
-def create_app(cfg: Config) -> FastAPI:
+# POSTs a read-only server still answers: they compute or cache derived files, never touch the profile.
+READ_ONLY_POSTS = {"/api/layout", "/api/sheet", "/api/render"}
+
+
+def create_app(cfg: Config, read_only: bool = False) -> FastAPI:
     app = FastAPI(title="assetcat", docs_url=None, redoc_url=None, lifespan=_lifespan)
+
+    if read_only:
+        # Refuse every write by default, so an endpoint added later can't slip through.
+        @app.middleware("http")
+        async def refuse_writes(request: Request, call_next):
+            if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in READ_ONLY_POSTS:
+                return JSONResponse({"detail": "this server is read-only"}, status_code=403)
+            return await call_next(request)
+
     thumbs_dir = cfg.cache / "thumbs"
     _local = threading.local()  # one connection per server thread
     _cache: dict = {}  # per-index lookups, see derived()
@@ -216,6 +229,7 @@ def create_app(cfg: Config) -> FastAPI:
                                                   FROM groups g ORDER BY g.section, g.name""")]
         return {
             "indexed_at": indexed_at(con),
+            "read_only": read_only,
             "library": str(cfg.library),
             "groups": groups,
             "kinds": {r[0]: r[1] for r in con.execute("SELECT kind, COUNT(*) FROM packs WHERE parent_id IS NULL GROUP BY kind ORDER BY 2 DESC")},
@@ -539,6 +553,8 @@ def create_app(cfg: Config) -> FastAPI:
         r = file_row(db(), path)
         if C.category(r["ext"]) != "model":
             raise HTTPException(400, "not a 3D model")
+        if read_only and render_path(r).exists():
+            raise HTTPException(403, "this server is read-only")  # fill the cache, never replace a render
         data = await request.body()
         if len(data) > MAX_RENDER_BYTES or not data.startswith(b"\x89PNG"):
             raise HTTPException(400, "expected a PNG up to 4 MB")
@@ -910,14 +926,15 @@ def cache_file(out: Path, data: bytes, tries: int = 5) -> bool:
     return out.exists()
 
 
-def serve(cfg: Config, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = False, verbose: bool = False):
+def serve(cfg: Config, host: str = "127.0.0.1", port: int = 8765, open_browser: bool = False, verbose: bool = False,
+          read_only: bool = False):
     import uvicorn
 
     if not cfg.db_path.exists():
         sys.exit("assetcat: no index yet; run `assetcat index` first")
-    app = create_app(cfg)
+    app = create_app(cfg, read_only=read_only)
     url = f"http://{host}:{port}/"
-    print(f"assetcat browser at {url}  (Ctrl+C to stop)")
+    print(f"assetcat browser at {url}{'  (read-only)' if read_only else ''}  (Ctrl+C to stop)")
     if open_browser:
         import webbrowser
 

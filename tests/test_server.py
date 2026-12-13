@@ -262,3 +262,31 @@ def test_waveform_and_shortlist_marks(client, env):
     for name in ("ideas-a", "ideas-b"):
         (sl / f"{name}.toml").unlink()
     assert {p.name for p in sl.glob("*.toml")} == before
+
+
+def test_read_only(env):
+    """`serve --read-only`: browsing works, every edit is refused and the profile is untouched."""
+    prof = env["cfg"].profile
+    before = snapshot(prof, skip="")
+    with TestClient(create_app(env["cfg"], read_only=True)) as c:
+        assert c.get("/api/meta").json()["read_only"] is True
+        assert c.get(f"/api/pack?id={FOREST}").status_code == 200
+        assert c.post("/api/sheet", json={"pack": "kenney/2d-assets/tiny-dungeon"}).status_code == 200
+        for url, body in [
+            ("/api/edit/pack", {"id": FOREST, "fields": {"license": "cc0"}}),
+            ("/api/edit/tags", {"id": FOREST, "add": ["ui"], "remove": []}),
+            ("/api/edit/group", {"id": "bundles/mega-fantasy-bundle", "fields": {"license": "cc0"}}),
+            ("/api/edit/grid", {"asset_id": 1, "grid": None}),
+            ("/api/edit/roles", {"group": "bundles/mega-fantasy-bundle", "roles": {}}),
+            ("/api/shortlist", {"name": "class"}),
+            ("/api/shortlist/add", {"name": "class", "kind": "pack", "ref": FOREST}),
+            ("/api/shortlist/remove", {"name": "class", "kind": "pack", "ref": FOREST}),
+            ("/api/reindex", {}),
+            ("/api/reveal", {"path": FOREST}),
+        ]:
+            r = c.post(url, json=body)
+            assert r.status_code == 403 and "read-only" in r.json()["detail"], url
+        assert c.put("/api/edit/pack", json={}).status_code == 403
+    assert snapshot(prof, skip="") == before
+    with TestClient(create_app(env["cfg"])) as c:  # the default stays editable
+        assert c.get("/api/meta").json()["read_only"] is False

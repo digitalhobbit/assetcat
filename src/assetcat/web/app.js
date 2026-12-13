@@ -64,6 +64,8 @@ function toast(msg, err = false) {
 const fail = (e) => toast(e.message || String(e), true);
 
 async function loadMeta() { setState({ meta: await api('/api/meta') }); }
+// `assetcat serve --read-only`: the server refuses edits, so the UI leaves out the controls for them.
+const readOnly = () => !!state.meta?.read_only;
 
 // Shortlists: a star is filled when the item is in any shortlist; clicking it opens a menu of
 // all shortlists to tick or untick, and a field for a new one.
@@ -74,6 +76,7 @@ async function loadMarks() {
 function Star({ kind, refv, cls = '' }) {
   const s = useStore();
   const lists = s.marks[`${kind}:${refv}`] || [];
+  if (readOnly()) return lists.length ? html`<span class="starbtn on ${cls}" title=${`In ${lists.join(', ')}`}>★</span>` : null;
   const open = (e) => {
     e.preventDefault(); e.stopPropagation();
     const r = e.currentTarget.getBoundingClientRect();
@@ -320,6 +323,9 @@ function PackTags({ pk, onChange }) {
   };
   const label = (t) => { const [ns, val] = tagParts(t); return html`${ns ? html`<span class="ns">${(NS_LABEL[ns] || ns).toLowerCase()}</span>` : null}${val}`; };
   const submit = (e) => { e.preventDefault(); if (v.trim()) edit([v.trim()], []); setV(''); setAdding(false); };
+  if (readOnly()) {
+    return html`<div class="tags">${tags.map((t) => html`<span class="tag ${ai.has(t) ? 'ai' : 'own'}"><a href=${'#/packs?tag=' + enc(t)}>${label(t)}</a></span>`)}</div>`;
+  }
   return html`<div class="tags">
     ${tags.map((t) => html`<span class="tag ${ai.has(t) ? 'ai' : 'own'}" title=${ai.has(t) ? `AI tag (${pk.ai_model})` : 'Your tag'}>
       <a href=${'#/packs?tag=' + enc(t)}>${label(t)}</a><button class="x" title="Remove" onClick=${() => edit([], [t])}>×</button></span>`)}
@@ -938,11 +944,11 @@ function Viewer() {
           <div class="dim" style="font-size:12px">Files</div>
           ${a.files.map((f) => html`<div class="row mono" style="font-size:11px"><a href=${libUrl(f.path)} target="_blank" class="grow" style="word-break:break-all">${f.path.slice(a.pack_path.length + 1)}</a><span class="faint">${bytes(f.size)}</span></div>`)}
           <div class="row">
-            <button onClick=${() => api('/api/reveal', { path: a.path }).catch(fail)}>Reveal</button>
+            ${readOnly() ? null : html`<button onClick=${() => api('/api/reveal', { path: a.path }).catch(fail)}>Reveal</button>`}
             <button onClick=${() => navigator.clipboard.writeText(a.abs_path).then(() => toast('Path copied'))}>Copy path</button>
             ${(a.media === 'visual' || a.preview) && state.meta?.embed?.ready ? html`<button title="Images that look like this one, across the library"
               onClick=${() => { close(); go('assets', { similar: a.id }); }}>More like this</button>` : null}
-            ${a.media === 'visual' && a.displayable ? html`<button title="Make this the pack's cover image"
+            ${a.media === 'visual' && a.displayable && !readOnly() ? html`<button title="Make this the pack's cover image"
               onClick=${() => api('/api/edit/pack', { id: a.pack_id, fields: { cover: inner } }).then(() => toast('Cover saved to curation'), fail)}>Use as cover</button>` : null}
           </div>
         </section>
@@ -957,10 +963,10 @@ function Viewer() {
           <div class="row">${[8, 16, 24, 32, 48, 64, 128].map((n) => html`<button class="chip" onClick=${() => setG({ w: n, h: n, spacing: 0, margin: 0 })}>${n}</button>`)}</div>
           ${g && !fits ? html`<div class="err" style="font-size:12px">Doesn't tile ${W}×${H} evenly.</div>` : null}
           ${fits ? html`<div class="faint" style="font-size:12px">${fits.cols} × ${fits.rows} cells</div>` : null}
-          <div class="row">
+          ${readOnly() ? null : html`<div class="row">
             <button class="primary" disabled=${!fits} onClick=${() => saveGrid(g)}>Save grid</button>
             ${a.grid_source === 'curation' ? html`<button onClick=${() => saveGrid(null)}>Remove</button>` : null}
-          </div>
+          </div>`}
         </section>
         <section>
           <div class="dim" style="font-size:12px">Animate</div>
@@ -1124,15 +1130,15 @@ function PackPage({ id, params }) {
           <dt>Folder</dt><dd class="mono" style="word-break:break-all">${pk.path}</dd>
         </dl>
         <div class="actions">
-          <button onClick=${() => setEditing(!editing)}>${editing ? 'Close editor' : 'Edit curation'}</button>
-          <button onClick=${() => api('/api/reveal', { path: pk.path }).catch(fail)}>Reveal in ${navigator.platform.startsWith('Mac') ? 'Finder' : 'Explorer'}</button>
+          ${readOnly() ? null : html`<button onClick=${() => setEditing(!editing)}>${editing ? 'Close editor' : 'Edit curation'}</button>
+          <button onClick=${() => api('/api/reveal', { path: pk.path }).catch(fail)}>Reveal in ${navigator.platform.startsWith('Mac') ? 'Finder' : 'Explorer'}</button>`}
           <button onClick=${sheet}>Contact sheet</button>
-          <a class="btnlink" href=${`#/layout/${pk.group.id}?focus=${enc(pk.id.slice(pk.group.id.length + 1))}`} title="Pack, collection, grouping or ignore">Change pack tree</a>
+          ${readOnly() ? null : html`<a class="btnlink" href=${`#/layout/${pk.group.id}?focus=${enc(pk.id.slice(pk.group.id.length + 1))}`} title="Pack, collection, grouping or ignore">Change pack tree</a>`}
           ${audioCount ? html`<button onClick=${() => set('media', 'audio')}>♪ Audio only (${audioCount})</button>` : null}
         </div>
       </div>
     </div>
-    ${editing ? html`<div style="margin-top:16px"><${PackEditor} pack=${pk} onSaved=${(d) => { setPk(d); loadMeta(); }} /></div>` : null}
+    ${editing && !readOnly() ? html`<div style="margin-top:16px"><${PackEditor} pack=${pk} onSaved=${(d) => { setPk(d); loadMeta(); }} /></div>` : null}
     ${pk.previews.length ? html`<h2>Previews</h2><div class="strip">${pk.previews.map((x) => html`<div class="shot bg-dark" onClick=${() => window.open(libUrl(x.path), '_blank')} title=${x.inner}>
         <img src=${x.width && x.width <= 600 ? libUrl(x.path) : thumbUrl(x.path, 384)} loading="lazy" onLoad=${(e) => { const i = e.target; if (i.naturalHeight < 150) i.classList.add('px'); }} /></div>`)}</div>` : null}
     ${pk.sub_packs.length ? html`<h2>${plural(pk.sub_packs.length, 'sub-pack')}</h2><div class="cards">${pk.sub_packs.map((c) => html`<${PackCard} key=${c.id} c=${c} />`)}</div>` : null}
@@ -1253,15 +1259,15 @@ function ShortlistsPage({ name }) {
       <label class="h">Shortlists</label>
       ${lists.map((l) => html`<div class="row"><a class="grow" href=${'#/shortlists/' + l.name} style=${l.name === name ? 'color:var(--text);font-weight:600' : ''}>${l.name}</a>
         <span class="faint">${l.count}</span></div>`)}
-      <div class="row"><input class="grow" placeholder="new-list-name" value=${newName} onInput=${(e) => setNewName(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && create()} /><button onClick=${create}>Add</button></div>
-      <div class="faint" style="font-size:12px">Saved in the profile's <span class="mono">shortlists/</span> folder. In a game session, ask Claude to use one.</div>
+      ${readOnly() ? null : html`<div class="row"><input class="grow" placeholder="new-list-name" value=${newName} onInput=${(e) => setNewName(e.target.value)} onKeyDown=${(e) => e.key === 'Enter' && create()} /><button onClick=${create}>Add</button></div>
+      <div class="faint" style="font-size:12px">Saved in the profile's <span class="mono">shortlists/</span> folder. In a game session, ask Claude to use one.</div>`}
     </aside>
     <section>
-      ${!name ? html`<div class="empty">${lists.length ? 'Pick a shortlist.' : 'No shortlists yet. Click the ☆ on any pack, folder or asset to start one.'}</div>` : null}
+      ${!name ? html`<div class="empty">${lists.length ? 'Pick a shortlist.' : readOnly() ? 'No shortlists.' : 'No shortlists yet. Click the ☆ on any pack, folder or asset to start one.'}</div>` : null}
       ${name && d ? html`<div>
         <div class="row"><h1 class="grow">${name}</h1></div>
         ${d.notes ? html`<p class="dim">${d.notes}</p>` : null}
-        ${!items.length ? html`<div class="empty">Empty. Click the ☆ on a pack, folder or asset while browsing and tick this list.</div>` : null}
+        ${!items.length ? html`<div class="empty">${readOnly() ? 'Empty.' : 'Empty. Click the ☆ on a pack, folder or asset while browsing and tick this list.'}</div>` : null}
         ${items.some((x) => x.kind === 'pack') ? html`<h2>Packs</h2><div class="cards">${items.filter((x) => x.kind === 'pack').map((x) => x.pack ? html`<${PackCard} c=${x.pack} />` : html`<div class="panel err">Missing: ${x.ref}</div>`)}</div>` : null}
         ${items.some((x) => x.kind === 'folder') ? html`<h2>Folders</h2><div class="list-items">${items.filter((x) => x.kind === 'folder').map((x) => html`<div class="li">
             ${x.pack ? html`<a class="grow" href=${`#/pack/${x.pack.id}?folder=${enc(x.pack.folder)}`}>${x.pack.name} / ${x.pack.folder}</a>` : html`<span class="grow err">Missing: ${x.ref}</span>`}
@@ -1432,7 +1438,7 @@ function App() {
   if (r.route === 'pack') page = html`<${PackPage} id=${r.rest} params=${r.params} />`;
   else if (r.route === 'assets') page = html`<${AssetsPage} params=${r.params} />`;
   else if (r.route === 'shortlists') page = html`<${ShortlistsPage} name=${r.rest} />`;
-  else if (r.route === 'layout') page = html`<${LayoutPage} gid=${r.rest} params=${r.params} />`;
+  else if (r.route === 'layout') page = readOnly() ? html`<div class="empty">This server is read-only.</div>` : html`<${LayoutPage} gid=${r.rest} params=${r.params} />`;
   else page = html`<${PacksPage} params=${r.params} />`;
   const qv = ['packs', 'assets'].includes(r.route) ? r.params.get('q') || '' : '';
   return html`<div>
@@ -1442,7 +1448,7 @@ function App() {
         <a class=${r.route === 'packs' || r.route === 'pack' ? 'on' : ''} href="#/packs">Packs</a>
         <a class=${r.route === 'assets' ? 'on' : ''} href="#/assets">Assets</a>
         <a class=${r.route === 'shortlists' ? 'on' : ''} href="#/shortlists/">Shortlists</a>
-        <a class=${r.route === 'layout' ? 'on' : ''} href="#/layout">Layout</a>
+        ${s.meta?.read_only ? null : html`<a class=${r.route === 'layout' ? 'on' : ''} href="#/layout">Layout</a>`}
       </nav>
       <form class="search row" onSubmit=${search}>
         <select value=${mode} onChange=${(e) => setMode(e.target.value)}><option value="packs">Packs</option><option value="assets">Assets</option></select>

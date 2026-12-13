@@ -3,6 +3,14 @@
 What changed in each release of `assetcat`, newest first. Versions are on
 [PyPI](https://pypi.org/project/assetcat/); pin one with `uvx assetcat@X.Y.Z`.
 
+## Unreleased
+
+### Added
+
+- `assetcat serve --read-only`: a browse UI others can use without changing anything, say
+  students in a classroom (with `--host 0.0.0.0`). The server refuses every edit (curation, tags,
+  covers, grids, shortlists, the pack tree, reindex, reveal) and the UI leaves out their controls.
+
 ## 1.1.0 (2026-11-28)
 
 ### Added

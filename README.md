@@ -299,7 +299,7 @@ assetcat classify [--kind all|embed|tags] [--sample N] [--pack P]... [--section 
                   [--model M] [--url U] [--redo]
 assetcat config [KEY [VALUE] | KEY --unset]
 assetcat doctor
-assetcat serve [--port 8765] [--open] [--verbose]
+assetcat serve [--port 8765] [--host H] [--read-only] [--open] [--verbose]
 ```
 
 `assetcat config` shows this machine's settings: the library, the AI server and model, and the
@@ -308,7 +308,14 @@ machine's name in AI result files. Environment: `ASSETCAT_LIBRARY`, `ASSETCAT_PR
 `ASSETCAT_AI_KEY`.
 
 The browse UI listens on 127.0.0.1 only, because it can edit your curation files. Keep it that
-way.
+way, unless it's read-only.
+
+To share the library with others on your network, say students in a classroom, run
+`assetcat serve --read-only --host 0.0.0.0`. They can browse, search, play, preview and make
+contact sheets, but every edit is refused and its controls are hidden: curation, tags, covers,
+grids, shortlists, the pack tree, reindexing, and "Reveal" (which would open a window on your
+machine). Shortlists are still shown. There's no login, so anyone who can reach the port can
+browse it.
 
 ## Pulling assets into a project
 

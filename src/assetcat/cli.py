@@ -180,7 +180,10 @@ def main(argv=None):
 
     p = sub.add_parser("serve", help="start the browse UI on localhost")
     p.add_argument("--port", type=int, default=8765)
-    p.add_argument("--host", default="127.0.0.1", help="keep it on 127.0.0.1: the UI can edit curation files")
+    p.add_argument("--host", default="127.0.0.1",
+                   help="address to listen on; keep it on 127.0.0.1 unless --read-only, the UI can edit curation files")
+    p.add_argument("--read-only", action="store_true",
+                   help="no edits: curation, shortlists, pack tree, reindex and reveal are refused and hidden")
     p.add_argument("--open", action="store_true", help="open it in the browser")
     p.add_argument("--verbose", action="store_true", help="log every request with its status")
 
@@ -220,7 +223,7 @@ def main(argv=None):
             sys.exit("assetcat: the index was built by an older assetcat; run `assetcat index` to update it")
         con.close()
 
-        return serve(cfg, a.host, a.port, a.open, a.verbose)
+        return serve(cfg, a.host, a.port, a.open, a.verbose, read_only=a.read_only)
     con = DB.connect(cfg.db_path)
     if not DB.has_derived(con):
         sys.exit("assetcat: no index yet; run `assetcat index` first")
