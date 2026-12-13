@@ -3,7 +3,7 @@
 What changed in each release of `assetcat`, newest first. Versions are on
 [PyPI](https://pypi.org/project/assetcat/); pin one with `uvx assetcat@X.Y.Z`.
 
-## Unreleased
+## 1.2.0 (2026-12-12)
 
 ### Added
 
